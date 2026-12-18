@@ -1,12 +1,11 @@
 [package]
 name = "clip-rs"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
-description = "Fast, sleek Rust Clipboard Manager for Ubuntu Wayland with Image Preview, Pinning, Categories, Shortcuts, and Vietnamese OCR"
+description = "Native GTK4 Rust Clipboard Manager for Ubuntu Wayland — zero flicker, smooth drag, pinned tabs, image preview"
 
 [dependencies]
-eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+gtk4 = { version = "0.9", features = ["v4_12"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

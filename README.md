@@ -1,6 +1,6 @@
 # Clip-ubuntu (Clip-RS)
 
-Trình quản lý Clipboard siêu nhẹ, ổn định, viết bằng **Rust** (`eframe/egui`) dành cho **Ubuntu Wayland**.
+Trình quản lý Clipboard siêu nhẹ, ổn định, viết bằng **Rust + GTK4 native** dành cho **Ubuntu Wayland**.
 
 ## Tính năng
 

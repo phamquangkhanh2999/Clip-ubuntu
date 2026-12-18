@@ -6,6 +6,16 @@ use crate::store::{
     classify_text, hash_bytes, images_dir, now_unix, ClipItem, ClipKind, HistoryStore,
 };
 
+fn read_png_dimensions(bytes: &[u8]) -> (Option<u32>, Option<u32>) {
+    // PNG signature (8 bytes) + IHDR length (4) + "IHDR" (4) + width (4) + height (4)
+    if bytes.len() >= 24 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" && &bytes[12..16] == b"IHDR" {
+        let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+        let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+        return (Some(w), Some(h));
+    }
+    (None, None)
+}
+
 fn list_mime_types() -> Vec<String> {
     let Ok(output) = Command::new("wl-paste").arg("--list-types").output() else {
         return Vec::new();
@@ -67,10 +77,7 @@ pub fn capture_if_changed(last_seen_id: &mut Option<String>) -> Result<(), Strin
             let ext = if mime == "image/jpeg" { "jpg" } else { "png" };
             let img_path = dir.join(format!("{id}.{ext}"));
 
-            let (width, height) = match image::load_from_memory(&bytes) {
-                Ok(img) => (Some(img.width()), Some(img.height())),
-                Err(_) => (None, None),
-            };
+            let (width, height) = read_png_dimensions(&bytes);
 
             if !img_path.exists() {
                 fs::write(&img_path, &bytes).map_err(|e| format!("Không lưu được ảnh: {e}"))?;

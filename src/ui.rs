@@ -1,18 +1,257 @@
-use std::collections::HashMap;
-use std::fs;
-use std::time::{Duration, Instant, SystemTime};
+use std::cell::RefCell;
+use std::rc::Rc;
 
-use eframe::egui::{
-    self, Align, Color32, ColorImage, CornerRadius, FontData, FontDefinitions, FontFamily, Frame,
-    Key, Layout, Margin, Modifiers, Pos2, Rect, RichText, Sense, Stroke, StrokeKind,
-    TextureHandle, TextureOptions, Vec2,
+use gtk4::gdk;
+use gtk4::gio;
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::{
+    Align, Application, ApplicationWindow, Box as GtkBox, Button, ContentFit, CssProvider, Entry,
+    EventControllerKey, GestureClick, Label, Orientation, Picture, PolicyType, PropagationPhase,
+    ScrolledWindow, Stack, StackTransitionType, TextView, WindowHandle,
 };
 
 use crate::clipboard::{copy_image_as_file, copy_item};
 use crate::store::{
-    classify_text, format_bytes, hash_bytes, history_path, now_unix, relative_time_vi, ClipItem,
-    ClipKind, HistoryStore,
+    classify_text, format_bytes, hash_bytes, now_unix, relative_time_vi, ClipItem, ClipKind,
+    HistoryStore,
 };
+
+const DARK_CSS: &str = r#"
+window {
+    background-color: #1b1a28;
+    color: #f1f3fa;
+    border: 1px solid #49456b;
+    border-radius: 14px;
+}
+.top-handle {
+    padding: 12px 14px 6px 14px;
+}
+.search-entry {
+    background-color: #13121e;
+    color: #f1f3fa;
+    border: 1px solid #3d3a5c;
+    border-radius: 18px;
+    padding: 6px 14px;
+    min-height: 22px;
+    caret-color: #9b94ff;
+}
+.search-entry:focus {
+    border-color: #8a82f8;
+}
+.icon-btn {
+    background: transparent;
+    color: #c5c8e2;
+    border: none;
+    border-radius: 8px;
+    padding: 4px 6px;
+    min-width: 28px;
+    min-height: 28px;
+}
+.icon-btn:hover {
+    background-color: #312f4a;
+    color: #ffffff;
+}
+.icon-btn.active-warn {
+    color: #fbbf24;
+}
+.icon-btn.pinned {
+    color: #9b94ff;
+}
+.pill-btn {
+    background: transparent;
+    color: #a6aac8;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+    min-height: 26px;
+}
+.pill-btn:hover {
+    background-color: #2b2940;
+    color: #f1f3fa;
+}
+.pill-btn.active {
+    background-color: #46426a;
+    color: #ffffff;
+    border-color: #a6a0e6;
+}
+.clip-card {
+    background-color: #262438;
+    border: 1px solid #3c3957;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+.clip-card:hover {
+    background-color: #302d47;
+    border-color: #5c5785;
+}
+.clip-card.selected {
+    background-color: #363352;
+    border-color: #9c95f0;
+}
+.card-title {
+    color: #f2f4fb;
+    font-size: 13px;
+}
+.card-meta {
+    color: #9a9fc0;
+    font-size: 11px;
+}
+.footer-bar {
+    padding: 8px 14px 10px 14px;
+    border-top: 1px solid #2e2c44;
+    color: #8f94b5;
+    font-size: 11px;
+}
+.primary-btn {
+    background-color: #7c73f0;
+    color: #ffffff;
+    border: none;
+    border-radius: 14px;
+    padding: 5px 14px;
+    font-weight: 600;
+}
+.primary-btn:hover {
+    background-color: #8f87f8;
+}
+.secondary-btn {
+    background-color: #2e2c45;
+    color: #e2e4f4;
+    border: 1px solid #484469;
+    border-radius: 14px;
+    padding: 5px 12px;
+}
+.secondary-btn:hover {
+    background-color: #3b3857;
+}
+.add-box {
+    background-color: #232134;
+    border: 1px solid #595485;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+textview, textview text {
+    background-color: #161524;
+    color: #f1f3fa;
+}
+.thumb-pic {
+    border-radius: 6px;
+}
+"#;
+
+const LIGHT_CSS: &str = r#"
+window {
+    background-color: #f4f5fb;
+    color: #1a1c2b;
+    border: 1px solid #c6cadf;
+    border-radius: 14px;
+}
+.top-handle {
+    padding: 12px 14px 6px 14px;
+}
+.search-entry {
+    background-color: #ffffff;
+    color: #1a1c2b;
+    border: 1px solid #cfd3e6;
+    border-radius: 18px;
+    padding: 6px 14px;
+    min-height: 22px;
+}
+.search-entry:focus {
+    border-color: #6366f1;
+}
+.icon-btn {
+    background: transparent;
+    color: #4b5170;
+    border: none;
+    border-radius: 8px;
+    padding: 4px 6px;
+    min-width: 28px;
+    min-height: 28px;
+}
+.icon-btn:hover {
+    background-color: #e4e6f4;
+    color: #1a1c2b;
+}
+.icon-btn.active-warn {
+    color: #d97706;
+}
+.icon-btn.pinned {
+    color: #4f46e5;
+}
+.pill-btn {
+    background: transparent;
+    color: #5a6080;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    padding: 4px 12px;
+    font-size: 12.5px;
+    min-height: 26px;
+}
+.pill-btn:hover {
+    background-color: #e6e8f5;
+    color: #1a1c2b;
+}
+.pill-btn.active {
+    background-color: #6366f1;
+    color: #ffffff;
+    border-color: #4f46e5;
+}
+.clip-card {
+    background-color: #ffffff;
+    border: 1px solid #dcdfee;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+.clip-card:hover {
+    background-color: #f0f1fc;
+    border-color: #a5b4fc;
+}
+.clip-card.selected {
+    background-color: #e8e9fe;
+    border-color: #6366f1;
+}
+.card-title {
+    color: #1a1c2b;
+    font-size: 13px;
+}
+.card-meta {
+    color: #666c8a;
+    font-size: 11px;
+}
+.footer-bar {
+    padding: 8px 14px 10px 14px;
+    border-top: 1px solid #dcdfee;
+    color: #666c8a;
+    font-size: 11px;
+}
+.primary-btn {
+    background-color: #6366f1;
+    color: #ffffff;
+    border: none;
+    border-radius: 14px;
+    padding: 5px 14px;
+    font-weight: 600;
+}
+.secondary-btn {
+    background-color: #e6e8f5;
+    color: #1a1c2b;
+    border: 1px solid #cfd3e6;
+    border-radius: 14px;
+    padding: 5px 12px;
+}
+.add-box {
+    background-color: #ffffff;
+    border: 1px solid #a5b4fc;
+    border-radius: 12px;
+    padding: 10px 12px;
+}
+textview, textview text {
+    background-color: #f8f9fd;
+    color: #1a1c2b;
+}
+"#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FilterTab {
@@ -25,7 +264,7 @@ enum FilterTab {
 }
 
 impl FilterTab {
-    const ALL_TABS: [FilterTab; 6] = [
+    const ALL: [FilterTab; 6] = [
         Self::All,
         Self::Pinned,
         Self::Text,
@@ -57,1016 +296,28 @@ impl FilterTab {
     }
 }
 
-struct Palette {
-    bg: Color32,
-    input_bg: Color32,
-    card_bg: Color32,
-    card_hover: Color32,
-    card_border: Color32,
-    card_border_sel: Color32,
-    pill_active_bg: Color32,
-    pill_active_border: Color32,
-    pill_idle_bg: Color32,
-    text: Color32,
-    muted: Color32,
-    accent: Color32,
-    warn: Color32,
-}
-
-impl Palette {
-    fn dark() -> Self {
-        Self {
-            bg: Color32::from_rgb(26, 25, 39),
-            input_bg: Color32::from_rgb(20, 19, 31),
-            card_bg: Color32::from_rgb(40, 38, 57),
-            card_hover: Color32::from_rgb(54, 51, 78),
-            card_border: Color32::from_rgb(64, 61, 90),
-            card_border_sel: Color32::from_rgb(182, 176, 238),
-            pill_active_bg: Color32::from_rgb(74, 70, 108),
-            pill_active_border: Color32::from_rgb(196, 192, 240),
-            pill_idle_bg: Color32::from_rgb(36, 34, 52),
-            text: Color32::from_rgb(242, 243, 250),
-            muted: Color32::from_rgb(156, 160, 190),
-            accent: Color32::from_rgb(138, 130, 248),
-            warn: Color32::from_rgb(251, 191, 36),
-        }
-    }
-
-    fn light() -> Self {
-        Self {
-            bg: Color32::from_rgb(245, 246, 252),
-            input_bg: Color32::from_rgb(255, 255, 255),
-            card_bg: Color32::from_rgb(255, 255, 255),
-            card_hover: Color32::from_rgb(238, 239, 254),
-            card_border: Color32::from_rgb(220, 223, 238),
-            card_border_sel: Color32::from_rgb(108, 102, 240),
-            pill_active_bg: Color32::from_rgb(108, 102, 240),
-            pill_active_border: Color32::from_rgb(90, 84, 225),
-            pill_idle_bg: Color32::from_rgb(232, 234, 246),
-            text: Color32::from_rgb(24, 26, 40),
-            muted: Color32::from_rgb(102, 108, 136),
-            accent: Color32::from_rgb(99, 102, 241),
-            warn: Color32::from_rgb(217, 119, 6),
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum VectorIcon {
-    Search,
-    Pin { filled: bool },
-    Trash,
-    Pause,
-    Play,
-    Sun,
-    Moon,
-    Close,
-    Clear,
-    Zoom,
-    Plus,
-}
-
-fn draw_vector_icon(painter: &egui::Painter, rect: Rect, icon: VectorIcon, color: Color32) {
-    let c = rect.center();
-    let r = rect.width().min(rect.height()) * 0.36;
-    let st = Stroke::new(1.5_f32, color);
-
-    match icon {
-        VectorIcon::Search | VectorIcon::Zoom => {
-            let center = Pos2::new(c.x - r * 0.18, c.y - r * 0.18);
-            painter.circle_stroke(center, r * 0.68, st);
-            let p1 = Pos2::new(center.x + r * 0.48, center.y + r * 0.48);
-            let p2 = Pos2::new(c.x + r * 0.85, c.y + r * 0.85);
-            painter.line_segment([p1, p2], Stroke::new(1.7_f32, color));
-        }
-        VectorIcon::Pin { filled } => {
-            let head = Rect::from_center_size(
-                Pos2::new(c.x, c.y - r * 0.35),
-                Vec2::new(r * 1.1, r * 0.55),
-            );
-            if filled {
-                painter.rect_filled(head, CornerRadius::same(2), color);
-            } else {
-                painter.rect_stroke(head, CornerRadius::same(2), st, StrokeKind::Inside);
-            }
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.75, c.y + r * 0.15), Pos2::new(c.x + r * 0.75, c.y + r * 0.15)],
-                st,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x, c.y + r * 0.15), Pos2::new(c.x, c.y + r * 0.95)],
-                st,
-            );
-        }
-        VectorIcon::Trash => {
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.85, c.y - r * 0.55), Pos2::new(c.x + r * 0.85, c.y - r * 0.55)],
-                st,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.35, c.y - r * 0.85), Pos2::new(c.x + r * 0.35, c.y - r * 0.85)],
-                st,
-            );
-            let body = Rect::from_min_max(
-                Pos2::new(c.x - r * 0.62, c.y - r * 0.55),
-                Pos2::new(c.x + r * 0.62, c.y + r * 0.85),
-            );
-            painter.rect_stroke(body, CornerRadius::same(2), st, StrokeKind::Inside);
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.22, c.y - r * 0.2), Pos2::new(c.x - r * 0.22, c.y + r * 0.55)],
-                Stroke::new(1.2_f32, color),
-            );
-            painter.line_segment(
-                [Pos2::new(c.x + r * 0.22, c.y - r * 0.2), Pos2::new(c.x + r * 0.22, c.y + r * 0.55)],
-                Stroke::new(1.2_f32, color),
-            );
-        }
-        VectorIcon::Pause => {
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.36, c.y - r * 0.7), Pos2::new(c.x - r * 0.36, c.y + r * 0.7)],
-                Stroke::new(2.0_f32, color),
-            );
-            painter.line_segment(
-                [Pos2::new(c.x + r * 0.36, c.y - r * 0.7), Pos2::new(c.x + r * 0.36, c.y + r * 0.7)],
-                Stroke::new(2.0_f32, color),
-            );
-        }
-        VectorIcon::Play => {
-            let pts = vec![
-                Pos2::new(c.x - r * 0.45, c.y - r * 0.72),
-                Pos2::new(c.x + r * 0.75, c.y),
-                Pos2::new(c.x - r * 0.45, c.y + r * 0.72),
-            ];
-            painter.add(egui::Shape::convex_polygon(pts, color, Stroke::NONE));
-        }
-        VectorIcon::Sun => {
-            painter.circle_stroke(c, r * 0.46, st);
-            for k in 0..8 {
-                let ang = (k as f32) * std::f32::consts::FRAC_PI_4;
-                let p1 = Pos2::new(c.x + ang.cos() * r * 0.68, c.y + ang.sin() * r * 0.68);
-                let p2 = Pos2::new(c.x + ang.cos() * r * 0.96, c.y + ang.sin() * r * 0.96);
-                painter.line_segment([p1, p2], Stroke::new(1.3_f32, color));
-            }
-        }
-        VectorIcon::Moon => {
-            painter.circle_stroke(c, r * 0.72, st);
-            painter.circle_filled(
-                Pos2::new(c.x + r * 0.34, c.y - r * 0.25),
-                r * 0.56,
-                Color32::from_rgb(36, 34, 52),
-            );
-        }
-        VectorIcon::Close => {
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.62, c.y - r * 0.62), Pos2::new(c.x + r * 0.62, c.y + r * 0.62)],
-                Stroke::new(1.6_f32, color),
-            );
-            painter.line_segment(
-                [Pos2::new(c.x + r * 0.62, c.y - r * 0.62), Pos2::new(c.x - r * 0.62, c.y + r * 0.62)],
-                Stroke::new(1.6_f32, color),
-            );
-        }
-        VectorIcon::Clear => {
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.75, c.y - r * 0.45), Pos2::new(c.x + r * 0.75, c.y - r * 0.45)],
-                st,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.55, c.y), Pos2::new(c.x + r * 0.55, c.y)],
-                st,
-            );
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.3, c.y + r * 0.45), Pos2::new(c.x + r * 0.3, c.y + r * 0.45)],
-                st,
-            );
-        }
-        VectorIcon::Plus => {
-            painter.line_segment(
-                [Pos2::new(c.x - r * 0.65, c.y), Pos2::new(c.x + r * 0.65, c.y)],
-                Stroke::new(1.8_f32, color),
-            );
-            painter.line_segment(
-                [Pos2::new(c.x, c.y - r * 0.65), Pos2::new(c.x, c.y + r * 0.65)],
-                Stroke::new(1.8_f32, color),
-            );
-        }
-    }
-}
-
-fn icon_button(
-    ui: &mut egui::Ui,
-    icon: VectorIcon,
-    color: Color32,
-    hover_bg: Color32,
-    size: f32,
-    tooltip: &str,
-) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(size), Sense::click());
-    if ui.is_rect_visible(rect) {
-        if resp.hovered() {
-            ui.painter()
-                .rect_filled(rect, CornerRadius::same((size * 0.35) as u8), hover_bg);
-        }
-        draw_vector_icon(ui.painter(), rect, icon, color);
-    }
-    resp.on_hover_text(tooltip)
-}
-
-pub struct ClipRsApp {
+struct AppState {
     store: HistoryStore,
-    last_mtime: Option<SystemTime>,
-    last_poll: Instant,
-    search_query: String,
     active_tab: FilterTab,
+    search_query: String,
     selected_idx: usize,
     dark_mode: bool,
-    search_focused_once: bool,
-    textures: HashMap<String, TextureHandle>,
-    toast: Option<(String, Instant)>,
+    filtered_ids: Vec<String>,
     preview_item: Option<ClipItem>,
-    add_modal_open: bool,
-    add_snippet_text: String,
 }
 
-impl ClipRsApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        configure_vietnamese_fonts(&cc.egui_ctx);
-        let store = HistoryStore::load();
-        let last_mtime = history_mtime();
-        Self {
-            store,
-            last_mtime,
-            last_poll: Instant::now(),
-            search_query: String::new(),
-            active_tab: FilterTab::All,
-            selected_idx: 0,
-            dark_mode: true,
-            search_focused_once: false,
-            textures: HashMap::new(),
-            toast: None,
-            preview_item: None,
-            add_modal_open: false,
-            add_snippet_text: String::new(),
-        }
-    }
-
-    fn set_toast(&mut self, msg: impl Into<String>) {
-        self.toast = Some((msg.into(), Instant::now()));
-    }
-
-    fn reload_if_changed(&mut self) {
-        if self.last_poll.elapsed() < Duration::from_millis(700) {
-            return;
-        }
-        self.last_poll = Instant::now();
-        let current = history_mtime();
-        if current != self.last_mtime {
-            self.last_mtime = current;
-            self.store = HistoryStore::load();
-        }
-    }
-
-    fn filtered_indices(&self) -> Vec<usize> {
-        let q = self.search_query.trim().to_ascii_lowercase();
-        self.store
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(_, item)| self.active_tab.matches(item))
-            .filter(|(_, item)| {
-                if q.is_empty() {
-                    return true;
-                }
-                item.text.to_ascii_lowercase().contains(&q)
-                    || item.source_label.to_ascii_lowercase().contains(&q)
-            })
-            .map(|(idx, _)| idx)
-            .collect()
-    }
-
-    fn ensure_texture(&mut self, ctx: &egui::Context, item: &ClipItem) -> Option<TextureHandle> {
-        let path = item.image_path.as_ref()?;
-        if let Some(tex) = self.textures.get(path) {
-            return Some(tex.clone());
-        }
-        let bytes = fs::read(path).ok()?;
-        let dyn_img = image::load_from_memory(&bytes).ok()?;
-        let rgba = dyn_img.to_rgba8();
-        let size = [rgba.width() as usize, rgba.height() as usize];
-        let color_img = ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-        let handle = ctx.load_texture(path, color_img, TextureOptions::LINEAR);
-        self.textures.insert(path.clone(), handle.clone());
-        Some(handle)
-    }
-
-    fn handle_shortcuts(&mut self, ctx: &egui::Context, filtered: &[usize]) {
-        if self.add_modal_open {
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                self.add_modal_open = false;
-            }
-            return;
-        }
-
-        if self.preview_item.is_some() {
-            if ctx.input(|i| i.key_pressed(Key::Escape)) {
-                self.preview_item = None;
-            }
-            return;
-        }
-
-        if ctx.input(|i| i.key_pressed(Key::Escape)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            return;
-        }
-
-        if filtered.is_empty() {
-            return;
-        }
-
-        if ctx.input(|i| i.key_pressed(Key::ArrowDown)) {
-            self.selected_idx = (self.selected_idx + 1).min(filtered.len() - 1);
-        }
-        if ctx.input(|i| i.key_pressed(Key::ArrowUp)) {
-            self.selected_idx = self.selected_idx.saturating_sub(1);
-        }
-
-        let digit_keys = [
-            Key::Num1,
-            Key::Num2,
-            Key::Num3,
-            Key::Num4,
-            Key::Num5,
-            Key::Num6,
-            Key::Num7,
-            Key::Num8,
-            Key::Num9,
-        ];
-        for (slot, &key) in digit_keys.iter().enumerate() {
-            if ctx.input(|i| i.modifiers.alt && i.key_pressed(key)) {
-                if let Some(&store_idx) = filtered.get(slot) {
-                    let item = self.store.items[store_idx].clone();
-                    if copy_item(&item, false).is_ok() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    return;
-                }
-            }
-        }
-
-        if ctx.input(|i| i.modifiers.ctrl && i.key_pressed(Key::P)) {
-            if let Some(&store_idx) = filtered.get(self.selected_idx) {
-                let id = self.store.items[store_idx].id.clone();
-                self.store.toggle_pin(&id);
-                let _ = self.store.save();
-            }
-        }
-
-        let (enter_plain, enter_normal) = ctx.input(|i| {
-            let pressed = i.key_pressed(Key::Enter);
-            (
-                pressed && i.modifiers.matches_exact(Modifiers::SHIFT),
-                pressed && i.modifiers.is_none(),
-            )
-        });
-        if enter_plain || enter_normal {
-            if let Some(&store_idx) = filtered.get(self.selected_idx) {
-                let item = self.store.items[store_idx].clone();
-                if copy_item(&item, enter_plain).is_ok() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
-        }
-    }
-}
-
-impl eframe::App for ClipRsApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.reload_if_changed();
-        ctx.request_repaint_after(Duration::from_millis(700));
-
-        let p = if self.dark_mode {
-            Palette::dark()
-        } else {
-            Palette::light()
-        };
-        apply_visuals(ctx, self.dark_mode, &p);
-
-        let filtered = self.filtered_indices();
-        if !filtered.is_empty() && self.selected_idx >= filtered.len() {
-            self.selected_idx = filtered.len() - 1;
-        }
-        self.handle_shortcuts(ctx, &filtered);
-
-        egui::CentralPanel::default()
-            .frame(Frame::new().fill(p.bg).inner_margin(Margin::symmetric(16, 12)))
-            .show(ctx, |ui| {
-                if self.preview_item.is_some() {
-                    self.render_image_preview(ui, ctx, &p);
-                    return;
-                }
-
-                // Drag handle bar at top
-                let (drag_rect, drag_resp) =
-                    ui.allocate_exact_size(Vec2::new(ui.available_width(), 16.0), Sense::drag());
-                if ui.is_rect_visible(drag_rect) {
-                    let pill = Rect::from_center_size(
-                        Pos2::new(drag_rect.center().x, drag_rect.center().y - 2.0),
-                        Vec2::new(42.0, 4.0),
-                    );
-                    let bar_col = if drag_resp.hovered() || drag_resp.dragged() {
-                        p.card_border_sel
-                    } else {
-                        p.card_border
-                    };
-                    ui.painter().rect_filled(pill, CornerRadius::same(2), bar_col);
-                }
-                if drag_resp.drag_started() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                }
-                drag_resp.on_hover_text("Kéo để di chuyển cửa sổ");
-
-                self.render_top_bar(ui, ctx, &p);
-                ui.add_space(10.0);
-                self.render_filter_pills(ui, &p);
-
-                if self.add_modal_open {
-                    ui.add_space(10.0);
-                    self.render_add_snippet_box(ui, &p);
-                }
-
-                if let Some((msg, at)) = &self.toast {
-                    if at.elapsed() < Duration::from_secs(3) {
-                        ui.add_space(8.0);
-                        Frame::new()
-                            .fill(p.card_hover)
-                            .stroke(Stroke::new(1.0_f32, p.card_border_sel))
-                            .corner_radius(CornerRadius::same(10))
-                            .inner_margin(Margin::symmetric(12, 6))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-                                ui.label(RichText::new(msg).size(12.0).color(p.text));
-                            });
-                    }
-                }
-
-                ui.add_space(10.0);
-
-                let cards_h = (ui.available_height() - 30.0).max(160.0);
-                ui.allocate_ui(Vec2::new(ui.available_width(), cards_h), |ui| {
-                    self.render_cards(ui, ctx, &p, &filtered);
-                });
-
-                ui.add_space(6.0);
-                ui.with_layout(
-                    Layout::centered_and_justified(egui::Direction::LeftToRight),
-                    |ui| {
-                        ui.label(
-                            RichText::new(
-                                "Enter Copy  •  Shift+Enter Plain  •  Alt+1–9  •  Ctrl+P Ghim  •  Esc",
-                            )
-                            .size(11.5)
-                            .color(p.muted),
-                        );
-                    },
-                );
-            });
-    }
-}
-
-impl ClipRsApp {
-    fn render_top_bar(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: &Palette) {
-        ui.horizontal(|ui| {
-            let search_box_w = (ui.available_width() - 126.0).max(170.0);
-            Frame::new()
-                .fill(p.input_bg)
-                .stroke(Stroke::new(1.0_f32, p.card_border))
-                .corner_radius(CornerRadius::same(18))
-                .inner_margin(Margin::symmetric(12, 5))
-                .show(ui, |ui| {
-                    ui.set_width(search_box_w - 24.0);
-                    ui.horizontal(|ui| {
-                        let (icon_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(16.0), Sense::hover());
-                        draw_vector_icon(ui.painter(), icon_rect, VectorIcon::Search, p.muted);
-                        let resp = ui.add(
-                            egui::TextEdit::singleline(&mut self.search_query)
-                                .frame(false)
-                                .desired_width(ui.available_width())
-                                .hint_text(RichText::new("Tìm kiếm...").color(p.muted)),
-                        );
-                        if !self.search_focused_once {
-                            resp.request_focus();
-                            self.search_focused_once = true;
-                        }
-                    });
-                });
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-
-                if icon_button(ui, VectorIcon::Close, p.muted, p.card_hover, 28.0, "Đóng (Esc)")
-                    .clicked()
-                {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-
-                let theme_icon = if self.dark_mode {
-                    VectorIcon::Sun
-                } else {
-                    VectorIcon::Moon
-                };
-                if icon_button(ui, theme_icon, p.text, p.card_hover, 28.0, "Đổi Sáng / Tối")
-                    .clicked()
-                {
-                    self.dark_mode = !self.dark_mode;
-                }
-
-                let (pause_icon, pause_col, pause_tip) = if self.store.paused {
-                    (VectorIcon::Play, p.warn, "Đang tạm dừng — Bấm để tiếp tục ghi")
-                } else {
-                    (VectorIcon::Pause, p.text, "Tạm dừng ghi (Chế độ riêng tư)")
-                };
-                if icon_button(ui, pause_icon, pause_col, p.card_hover, 28.0, pause_tip).clicked()
-                {
-                    self.store.paused = !self.store.paused;
-                    let _ = self.store.save();
-                    self.set_toast(if self.store.paused {
-                        "Đã bật chế độ riêng tư (tạm dừng ghi)."
-                    } else {
-                        "Đã tiếp tục ghi lịch sử clipboard."
-                    });
-                }
-
-                if icon_button(
-                    ui,
-                    VectorIcon::Clear,
-                    p.muted,
-                    p.card_hover,
-                    28.0,
-                    "Dọn mục chưa ghim",
-                )
-                .clicked()
-                {
-                    self.store.clear_unpinned();
-                    let _ = self.store.save();
-                    self.set_toast("Đã dọn các mục chưa ghim.");
-                }
-            });
-        });
-    }
-
-    fn render_filter_pills(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        let pinned_count = self.store.items.iter().filter(|i| i.pinned).count();
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            for tab in FilterTab::ALL_TABS {
-                let active = self.active_tab == tab;
-                let fill = if active {
-                    p.pill_active_bg
-                } else {
-                    Color32::TRANSPARENT
-                };
-                let stroke = if active {
-                    Stroke::new(1.2_f32, p.pill_active_border)
-                } else {
-                    Stroke::NONE
-                };
-                let text_col = if active { Color32::WHITE } else { p.muted };
-                let label = if tab == FilterTab::Pinned && pinned_count > 0 {
-                    format!("Ghim ({pinned_count})")
-                } else {
-                    tab.label().to_string()
-                };
-
-                let btn = egui::Button::new(RichText::new(label).size(12.5).color(text_col))
-                    .fill(fill)
-                    .stroke(stroke)
-                    .corner_radius(CornerRadius::same(16))
-                    .min_size(Vec2::new(44.0, 28.0));
-                if ui.add(btn).clicked() {
-                    self.active_tab = tab;
-                    self.selected_idx = 0;
-                }
-            }
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let (rect, resp) = ui.allocate_exact_size(Vec2::splat(28.0), Sense::click());
-                if ui.is_rect_visible(rect) {
-                    let bg = if resp.hovered() || self.add_modal_open {
-                        p.pill_active_bg
-                    } else {
-                        p.pill_idle_bg
-                    };
-                    ui.painter()
-                        .circle(rect.center(), 13.0, bg, Stroke::new(1.0_f32, p.card_border));
-                    draw_vector_icon(ui.painter(), rect, VectorIcon::Plus, p.text);
-                }
-                if resp.on_hover_text("Thêm mục ghim nhanh").clicked() {
-                    self.add_modal_open = !self.add_modal_open;
-                }
-            });
-        });
-    }
-
-    fn render_add_snippet_box(&mut self, ui: &mut egui::Ui, p: &Palette) {
-        Frame::new()
-            .fill(p.card_bg)
-            .stroke(Stroke::new(1.0_f32, p.card_border_sel))
-            .corner_radius(CornerRadius::same(12))
-            .inner_margin(Margin::same(12))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new("Thêm mục ghim nhanh (lệnh SSH, email, đoạn văn mẫu...)")
-                        .size(12.0)
-                        .color(p.muted),
-                );
-                ui.add_space(6.0);
-                ui.add(
-                    egui::TextEdit::multiline(&mut self.add_snippet_text)
-                        .desired_rows(2)
-                        .desired_width(f32::INFINITY),
-                );
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            egui::Button::new(
-                                RichText::new("Lưu & Ghim").size(12.5).color(Color32::WHITE),
-                            )
-                            .fill(p.accent)
-                            .corner_radius(CornerRadius::same(14)),
-                        )
-                        .clicked()
-                    {
-                        let txt = self.add_snippet_text.trim().to_string();
-                        if !txt.is_empty() {
-                            let item = ClipItem {
-                                id: format!("manual-{}", hash_bytes(txt.as_bytes())),
-                                kind: classify_text(&txt),
-                                byte_size: txt.len() as u64,
-                                text: txt,
-                                image_path: None,
-                                image_width: None,
-                                image_height: None,
-                                source_label: "Đã ghim".to_string(),
-                                pinned: true,
-                                created_at: now_unix(),
-                            };
-                            self.store.upsert(item);
-                            let _ = self.store.save();
-                            self.add_snippet_text.clear();
-                            self.add_modal_open = false;
-                            self.set_toast("Đã thêm và ghim mục mới.");
-                        }
-                    }
-                    if ui
-                        .add(
-                            egui::Button::new(RichText::new("Hủy").size(12.5))
-                                .corner_radius(CornerRadius::same(14)),
-                        )
-                        .clicked()
-                    {
-                        self.add_modal_open = false;
-                    }
-                });
-            });
-    }
-
-    fn render_cards(
-        &mut self,
-        ui: &mut egui::Ui,
-        ctx: &egui::Context,
-        p: &Palette,
-        filtered: &[usize],
-    ) {
-        if filtered.is_empty() {
-            ui.centered_and_justified(|ui| {
-                ui.label(
-                    RichText::new("Chưa có mục nào — thử copy text hoặc chụp ảnh màn hình!")
-                        .size(13.0)
-                        .color(p.muted),
-                );
-            });
-            return;
-        }
-
-        let now = now_unix();
-        let mut action_copy: Option<ClipItem> = None;
-        let mut action_pin: Option<String> = None;
-        let mut action_delete: Option<String> = None;
-        let mut action_preview: Option<ClipItem> = None;
-
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
-
-            for (vis_idx, &store_idx) in filtered.iter().enumerate() {
-                let item = self.store.items[store_idx].clone();
-                let selected = vis_idx == self.selected_idx;
-
-                let tex = if item.kind == ClipKind::Image {
-                    self.ensure_texture(ctx, &item)
-                } else {
-                    None
-                };
-
-                let bg = if selected { p.card_hover } else { p.card_bg };
-                let stroke = Stroke::new(
-                    if selected { 1.4_f32 } else { 1.0_f32 },
-                    if selected {
-                        p.card_border_sel
-                    } else {
-                        p.card_border
-                    },
-                );
-
-                let mut card_btn_clicked = false;
-                let frame_resp = Frame::new()
-                    .fill(bg)
-                    .stroke(stroke)
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(Margin::symmetric(13, 10))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-
-                        if item.kind == ClipKind::Image {
-                            ui.horizontal(|ui| {
-                                if let Some(handle) = &tex {
-                                    let thumb = egui::Image::new(handle)
-                                        .fit_to_exact_size(Vec2::new(86.0, 50.0))
-                                        .corner_radius(CornerRadius::same(6));
-                                    if ui
-                                        .add(thumb.sense(Sense::click()))
-                                        .on_hover_text("Xem ảnh")
-                                        .clicked()
-                                    {
-                                        action_preview = Some(item.clone());
-                                        card_btn_clicked = true;
-                                    }
-                                }
-                                ui.add_space(6.0);
-
-                                ui.vertical(|ui| {
-                                    let title = match (item.image_width, item.image_height) {
-                                        (Some(w), Some(h)) => {
-                                            format!(
-                                                "Ảnh {w}×{h} • {}",
-                                                format_bytes(item.byte_size)
-                                            )
-                                        }
-                                        _ => format!("Ảnh • {}", format_bytes(item.byte_size)),
-                                    };
-                                    ui.label(RichText::new(title).size(13.5).strong().color(p.text));
-                                    ui.add_space(4.0);
-                                    ui.horizontal(|ui| {
-                                        let meta = format!(
-                                            "{} • {}",
-                                            item.source_label,
-                                            relative_time_vi(item.created_at, now)
-                                        );
-                                        ui.label(RichText::new(meta).size(11.5).color(p.muted));
-
-                                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                            ui.spacing_mut().item_spacing.x = 4.0;
-                                            if icon_button(
-                                                ui,
-                                                VectorIcon::Trash,
-                                                p.muted,
-                                                p.bg,
-                                                22.0,
-                                                "Xóa",
-                                            )
-                                            .clicked()
-                                            {
-                                                action_delete = Some(item.id.clone());
-                                                card_btn_clicked = true;
-                                            }
-                                            let pin_col =
-                                                if item.pinned { p.accent } else { p.muted };
-                                            if icon_button(
-                                                ui,
-                                                VectorIcon::Pin {
-                                                    filled: item.pinned,
-                                                },
-                                                pin_col,
-                                                p.bg,
-                                                22.0,
-                                                "Ghim / Bỏ ghim",
-                                            )
-                                            .clicked()
-                                            {
-                                                action_pin = Some(item.id.clone());
-                                                card_btn_clicked = true;
-                                            }
-                                            if icon_button(
-                                                ui,
-                                                VectorIcon::Zoom,
-                                                p.text,
-                                                p.bg,
-                                                22.0,
-                                                "Xem ảnh",
-                                            )
-                                            .clicked()
-                                            {
-                                                action_preview = Some(item.clone());
-                                                card_btn_clicked = true;
-                                            }
-                                            if vis_idx < 9 {
-                                                ui.label(
-                                                    RichText::new(format!("Alt+{}", vis_idx + 1))
-                                                        .size(11.0)
-                                                        .color(p.muted),
-                                                );
-                                            }
-                                        });
-                                    });
-                                });
-                            });
-                        } else {
-                            let preview_text = single_line_preview(&item.text, 92);
-                            let label_resp = ui.add(
-                                egui::Label::new(
-                                    RichText::new(preview_text).size(13.2).color(p.text),
-                                )
-                                .sense(Sense::click()),
-                            );
-                            if label_resp.clicked() {
-                                self.selected_idx = vis_idx;
-                                action_copy = Some(item.clone());
-                            }
-
-                            ui.add_space(6.0);
-                            ui.horizontal(|ui| {
-                                let meta = format!(
-                                    "{} • {}",
-                                    if item.pinned {
-                                        "Đã ghim"
-                                    } else {
-                                        item.kind.label()
-                                    },
-                                    relative_time_vi(item.created_at, now)
-                                );
-                                ui.label(RichText::new(meta).size(11.5).color(p.muted));
-
-                                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                    ui.spacing_mut().item_spacing.x = 4.0;
-                                    if icon_button(
-                                        ui,
-                                        VectorIcon::Trash,
-                                        p.muted,
-                                        p.bg,
-                                        22.0,
-                                        "Xóa",
-                                    )
-                                    .clicked()
-                                    {
-                                        action_delete = Some(item.id.clone());
-                                        card_btn_clicked = true;
-                                    }
-                                    let pin_col = if item.pinned { p.accent } else { p.muted };
-                                    if icon_button(
-                                        ui,
-                                        VectorIcon::Pin {
-                                            filled: item.pinned,
-                                        },
-                                        pin_col,
-                                        p.bg,
-                                        22.0,
-                                        "Ghim / Bỏ ghim",
-                                    )
-                                    .clicked()
-                                    {
-                                        action_pin = Some(item.id.clone());
-                                        card_btn_clicked = true;
-                                    }
-                                    if vis_idx < 9 {
-                                        ui.label(
-                                            RichText::new(format!("Alt+{}", vis_idx + 1))
-                                                .size(11.0)
-                                                .color(p.muted),
-                                        );
-                                    }
-                                });
-                            });
-                        }
-                    })
-                    .response;
-
-                if !card_btn_clicked && frame_resp.interact(Sense::click()).clicked() {
-                    self.selected_idx = vis_idx;
-                    action_copy = Some(item);
-                }
-            }
-        });
-
-        let mut handled = false;
-        if let Some(id) = action_pin {
-            self.store.toggle_pin(&id);
-            let _ = self.store.save();
-            handled = true;
-        }
-        if let Some(id) = action_delete {
-            self.store.delete(&id);
-            let _ = self.store.save();
-            handled = true;
-        }
-        if let Some(item) = action_preview {
-            self.preview_item = Some(item);
-            handled = true;
-        }
-        if !handled {
-            if let Some(item) = action_copy {
-                if copy_item(&item, false).is_ok() {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                }
-            }
-        }
-    }
-
-    fn render_image_preview(&mut self, ui: &mut egui::Ui, ctx: &egui::Context, p: &Palette) {
-        let Some(item) = self.preview_item.clone() else {
-            return;
-        };
-        let tex = self.ensure_texture(ctx, &item);
-
-        let mut close_preview = false;
-
-        ui.horizontal(|ui| {
-            let info = match (item.image_width, item.image_height) {
-                (Some(w), Some(h)) => format!("{w}×{h} • {}", format_bytes(item.byte_size)),
-                _ => format_bytes(item.byte_size),
-            };
-            ui.label(RichText::new(info).size(13.0).strong().color(p.text));
-
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Đóng").size(12.0))
-                            .fill(p.pill_idle_bg)
-                            .stroke(Stroke::new(1.0_f32, p.card_border))
-                            .corner_radius(CornerRadius::same(14)),
-                    )
-                    .clicked()
-                {
-                    close_preview = true;
-                }
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("Copy File").size(12.0))
-                            .fill(p.pill_idle_bg)
-                            .stroke(Stroke::new(1.0_f32, p.card_border))
-                            .corner_radius(CornerRadius::same(14)),
-                    )
-                    .clicked()
-                {
-                    if let Some(path) = &item.image_path {
-                        if copy_image_as_file(path).is_ok() {
-                            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                        }
-                    }
-                }
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("Copy ảnh").size(12.0).color(Color32::WHITE),
-                        )
-                        .fill(p.accent)
-                        .corner_radius(CornerRadius::same(14)),
-                    )
-                    .clicked()
-                {
-                    if copy_item(&item, false).is_ok() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                }
-            });
-        });
-
-        ui.add_space(10.0);
-
-        let avail = ui.available_size();
-        Frame::new()
-            .fill(p.input_bg)
-            .stroke(Stroke::new(1.0_f32, p.card_border))
-            .corner_radius(CornerRadius::same(10))
-            .show(ui, |ui| {
-                ui.centered_and_justified(|ui| {
-                    if let Some(handle) = &tex {
-                        ui.add(
-                            egui::Image::new(handle)
-                                .max_size(Vec2::new(avail.x - 16.0, avail.y - 16.0))
-                                .corner_radius(CornerRadius::same(6)),
-                        );
-                    } else {
-                        ui.label(RichText::new("Không tải được ảnh.").color(p.muted));
-                    }
-                });
-            });
-
-        if close_preview {
-            self.preview_item = None;
-        }
-    }
+struct UiRefs {
+    window: ApplicationWindow,
+    css_provider: CssProvider,
+    stack: Stack,
+    cards_box: GtkBox,
+    tab_buttons: Vec<(FilterTab, Button)>,
+    pause_btn: Button,
+    theme_btn: Button,
+    add_box: GtkBox,
+    add_text: TextView,
+    preview_title: Label,
+    preview_picture: Picture,
 }
 
 fn single_line_preview(text: &str, max_chars: usize) -> String {
@@ -1087,62 +338,707 @@ fn single_line_preview(text: &str, max_chars: usize) -> String {
     out
 }
 
-fn history_mtime() -> Option<SystemTime> {
-    fs::metadata(history_path()).ok()?.modified().ok()
-}
+fn rebuild_list(state: &Rc<RefCell<AppState>>, ui: &Rc<UiRefs>) {
+    // Clear existing cards cleanly
+    while let Some(child) = ui.cards_box.first_child() {
+        ui.cards_box.remove(&child);
+    }
 
-fn apply_visuals(ctx: &egui::Context, dark: bool, p: &Palette) {
-    let mut visuals = if dark {
-        egui::Visuals::dark()
-    } else {
-        egui::Visuals::light()
+    let (items, active_tab, selected_idx, pinned_count, paused) = {
+        let mut st = state.borrow_mut();
+        let q = st.search_query.trim().to_ascii_lowercase();
+        let matched: Vec<ClipItem> = st
+            .store
+            .items
+            .iter()
+            .filter(|item| st.active_tab.matches(item))
+            .filter(|item| {
+                q.is_empty()
+                    || item.text.to_ascii_lowercase().contains(&q)
+                    || item.source_label.to_ascii_lowercase().contains(&q)
+            })
+            .cloned()
+            .collect();
+
+        if !matched.is_empty() && st.selected_idx >= matched.len() {
+            st.selected_idx = matched.len() - 1;
+        }
+        st.filtered_ids = matched.iter().map(|i| i.id.clone()).collect();
+        let pinned_count = st.store.items.iter().filter(|i| i.pinned).count();
+        (
+            matched,
+            st.active_tab,
+            st.selected_idx,
+            pinned_count,
+            st.store.paused,
+        )
     };
-    visuals.panel_fill = p.bg;
-    visuals.window_fill = p.bg;
-    visuals.widgets.inactive.bg_fill = p.pill_idle_bg;
-    visuals.widgets.hovered.bg_fill = p.card_hover;
-    visuals.widgets.active.bg_fill = p.pill_active_bg;
-    ctx.set_visuals(visuals);
-}
 
-fn configure_vietnamese_fonts(ctx: &egui::Context) {
-    let candidates = [
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-        "/usr/share/fonts/truetype/ubuntu/Ubuntu-R.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    ];
-    let mut fonts = FontDefinitions::default();
-    for path in candidates {
-        if let Ok(bytes) = fs::read(path) {
-            fonts
-                .font_data
-                .insert("vn_sans".to_owned(), FontData::from_owned(bytes).into());
-            fonts
-                .families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .insert(0, "vn_sans".to_owned());
-            break;
+    // Update pill labels and active state
+    for (tab, btn) in &ui.tab_buttons {
+        if *tab == FilterTab::Pinned && pinned_count > 0 {
+            btn.set_label(&format!("Ghim ({pinned_count})"));
+        } else {
+            btn.set_label(tab.label());
+        }
+        if *tab == active_tab {
+            btn.add_css_class("active");
+        } else {
+            btn.remove_css_class("active");
         }
     }
-    ctx.set_fonts(fonts);
+
+    // Update pause button visual
+    if paused {
+        ui.pause_btn.set_icon_name("media-playback-start-symbolic");
+        ui.pause_btn.add_css_class("active-warn");
+        ui.pause_btn
+            .set_tooltip_text(Some("Đang tạm dừng — Bấm để tiếp tục ghi"));
+    } else {
+        ui.pause_btn.set_icon_name("media-playback-pause-symbolic");
+        ui.pause_btn.remove_css_class("active-warn");
+        ui.pause_btn
+            .set_tooltip_text(Some("Tạm dừng ghi (Chế độ riêng tư)"));
+    }
+
+    if items.is_empty() {
+        let empty = Label::new(Some("Chưa có mục nào trong tab này."));
+        empty.add_css_class("card-meta");
+        empty.set_margin_top(48);
+        ui.cards_box.append(&empty);
+        return;
+    }
+
+    let now = now_unix();
+
+    for (vis_idx, item) in items.into_iter().enumerate() {
+        let card = GtkBox::new(Orientation::Horizontal, 10);
+        card.add_css_class("clip-card");
+        if vis_idx == selected_idx {
+            card.add_css_class("selected");
+        }
+
+        // Left clickable content area (separated from right action buttons so Pin/Delete never trigger copy!)
+        let content_area = GtkBox::new(Orientation::Horizontal, 10);
+        content_area.set_hexpand(true);
+
+        if item.kind == ClipKind::Image {
+            if let Some(path) = &item.image_path {
+                let pic = Picture::for_filename(path);
+                pic.add_css_class("thumb-pic");
+                pic.set_size_request(82, 48);
+                pic.set_content_fit(ContentFit::Cover);
+                content_area.append(&pic);
+            }
+        }
+
+        let text_col = GtkBox::new(Orientation::Vertical, 4);
+        text_col.set_hexpand(true);
+        text_col.set_valign(Align::Center);
+
+        let title_str = if item.kind == ClipKind::Image {
+            match (item.image_width, item.image_height) {
+                (Some(w), Some(h)) => format!("Ảnh {w}×{h} • {}", format_bytes(item.byte_size)),
+                _ => format!("Ảnh • {}", format_bytes(item.byte_size)),
+            }
+        } else {
+            single_line_preview(&item.text, 74)
+        };
+        let title_lbl = Label::new(Some(&title_str));
+        title_lbl.add_css_class("card-title");
+        title_lbl.set_halign(Align::Start);
+        title_lbl.set_xalign(0.0);
+        title_lbl.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+
+        let meta_str = format!(
+            "{} • {}",
+            if item.pinned {
+                "Đã ghim"
+            } else {
+                item.kind.label()
+            },
+            relative_time_vi(item.created_at, now)
+        );
+        let meta_lbl = Label::new(Some(&meta_str));
+        meta_lbl.add_css_class("card-meta");
+        meta_lbl.set_halign(Align::Start);
+        meta_lbl.set_xalign(0.0);
+
+        text_col.append(&title_lbl);
+        text_col.append(&meta_lbl);
+        content_area.append(&text_col);
+
+        // Click on content_area copies & closes
+        let click = GestureClick::new();
+        let item_copy = item.clone();
+        let win_clone = ui.window.clone();
+        click.connect_released(move |_, _, _, _| {
+            if copy_item(&item_copy, false).is_ok() {
+                win_clone.close();
+            }
+        });
+        content_area.add_controller(click);
+        card.append(&content_area);
+
+        // Right action buttons box (completely independent of content_area click!)
+        let actions = GtkBox::new(Orientation::Horizontal, 2);
+        actions.set_valign(Align::Center);
+
+        if vis_idx < 9 {
+            let hint = Label::new(Some(&format!("Alt+{}", vis_idx + 1)));
+            hint.add_css_class("card-meta");
+            hint.set_margin_end(4);
+            actions.append(&hint);
+        }
+
+        if item.kind == ClipKind::Image {
+            let zoom_btn = Button::from_icon_name("system-search-symbolic");
+            zoom_btn.add_css_class("icon-btn");
+            zoom_btn.set_tooltip_text(Some("Xem ảnh phóng to"));
+            let st_c = Rc::clone(state);
+            let ui_c = Rc::clone(ui);
+            let item_p = item.clone();
+            zoom_btn.connect_clicked(move |_| {
+                let info = match (item_p.image_width, item_p.image_height) {
+                    (Some(w), Some(h)) => {
+                        format!("{w}×{h} • {}", format_bytes(item_p.byte_size))
+                    }
+                    _ => format_bytes(item_p.byte_size),
+                };
+                ui_c.preview_title.set_text(&info);
+                if let Some(path) = &item_p.image_path {
+                    ui_c.preview_picture.set_filename(Some(path));
+                }
+                st_c.borrow_mut().preview_item = Some(item_p.clone());
+                ui_c.stack.set_visible_child_name("preview");
+            });
+            actions.append(&zoom_btn);
+        }
+
+        let pin_btn = Button::from_icon_name("view-pin-symbolic");
+        pin_btn.add_css_class("icon-btn");
+        if item.pinned {
+            pin_btn.add_css_class("pinned");
+        }
+        pin_btn.set_tooltip_text(Some(if item.pinned { "Bỏ ghim" } else { "Ghim" }));
+        {
+            let st_c = Rc::clone(state);
+            let ui_c = Rc::clone(ui);
+            let id = item.id.clone();
+            pin_btn.connect_clicked(move |_| {
+                {
+                    let mut st = st_c.borrow_mut();
+                    st.store.toggle_pin(&id);
+                    let _ = st.store.save();
+                }
+                rebuild_list(&st_c, &ui_c);
+            });
+        }
+        actions.append(&pin_btn);
+
+        let del_btn = Button::from_icon_name("user-trash-symbolic");
+        del_btn.add_css_class("icon-btn");
+        del_btn.set_tooltip_text(Some("Xóa mục này"));
+        {
+            let st_c = Rc::clone(state);
+            let ui_c = Rc::clone(ui);
+            let id = item.id.clone();
+            del_btn.connect_clicked(move |_| {
+                {
+                    let mut st = st_c.borrow_mut();
+                    st.store.delete(&id);
+                    let _ = st.store.save();
+                }
+                rebuild_list(&st_c, &ui_c);
+            });
+        }
+        actions.append(&del_btn);
+
+        card.append(&actions);
+        ui.cards_box.append(&card);
+    }
 }
 
 pub fn run_gui() -> Result<(), String> {
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("Clip-RS")
-            .with_inner_size([460.0, 600.0])
-            .with_min_inner_size([400.0, 460.0])
-            .with_decorations(false)
-            .with_taskbar(false),
-        ..Default::default()
-    };
+    let app = Application::builder()
+        .application_id("dev.cliprs.app")
+        .flags(gio::ApplicationFlags::NON_UNIQUE)
+        .build();
 
-    eframe::run_native(
-        "Clip-RS",
-        options,
-        Box::new(|cc| Ok(Box::new(ClipRsApp::new(cc)))),
-    )
-    .map_err(|e| format!("Không mở được cửa sổ Clip-RS: {e}"))
+    app.connect_activate(build_window);
+    app.run_with_args::<&str>(&[]);
+    Ok(())
+}
+
+fn build_window(app: &Application) {
+    let css_provider = CssProvider::new();
+    css_provider.load_from_data(DARK_CSS);
+    if let Some(display) = gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &display,
+            &css_provider,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+
+    let window = ApplicationWindow::builder()
+        .application(app)
+        .title("Clip-RS")
+        .default_width(450)
+        .default_height(590)
+        .decorated(false)
+        .resizable(true)
+        .build();
+
+    let state = Rc::new(RefCell::new(AppState {
+        store: HistoryStore::load(),
+        active_tab: FilterTab::All,
+        search_query: String::new(),
+        selected_idx: 0,
+        dark_mode: true,
+        filtered_ids: Vec::new(),
+        preview_item: None,
+    }));
+
+    let stack = Stack::new();
+    stack.set_transition_type(StackTransitionType::Crossfade);
+    stack.set_transition_duration(120);
+
+    // ===== PAGE 1: MAIN LIST VIEW =====
+    let root = GtkBox::new(Orientation::Vertical, 0);
+
+    // Native GTK4 WindowHandle: drag anywhere on top header bar natively on Wayland!
+    let top_handle = WindowHandle::new();
+    let top_bar = GtkBox::new(Orientation::Horizontal, 6);
+    top_bar.add_css_class("top-handle");
+
+    let search_entry = Entry::new();
+    search_entry.add_css_class("search-entry");
+    search_entry.set_placeholder_text(Some("Tìm kiếm..."));
+    search_entry.set_hexpand(true);
+    top_bar.append(&search_entry);
+
+    let clear_btn = Button::from_icon_name("edit-clear-all-symbolic");
+    clear_btn.add_css_class("icon-btn");
+    clear_btn.set_tooltip_text(Some("Dọn tất cả mục chưa ghim"));
+    top_bar.append(&clear_btn);
+
+    let pause_btn = Button::from_icon_name("media-playback-pause-symbolic");
+    pause_btn.add_css_class("icon-btn");
+    top_bar.append(&pause_btn);
+
+    let theme_btn = Button::from_icon_name("weather-clear-symbolic");
+    theme_btn.add_css_class("icon-btn");
+    theme_btn.set_tooltip_text(Some("Đổi Sáng / Tối"));
+    top_bar.append(&theme_btn);
+
+    let close_btn = Button::from_icon_name("window-close-symbolic");
+    close_btn.add_css_class("icon-btn");
+    close_btn.set_tooltip_text(Some("Đóng (Esc)"));
+    top_bar.append(&close_btn);
+
+    top_handle.set_child(Some(&top_bar));
+    root.append(&top_handle);
+
+    // Filter pills row
+    let pills_row = GtkBox::new(Orientation::Horizontal, 4);
+    pills_row.set_margin_start(14);
+    pills_row.set_margin_end(14);
+    pills_row.set_margin_top(4);
+    pills_row.set_margin_bottom(8);
+
+    let mut tab_buttons = Vec::new();
+    for tab in FilterTab::ALL {
+        let btn = Button::with_label(tab.label());
+        btn.add_css_class("pill-btn");
+        pills_row.append(&btn);
+        tab_buttons.push((tab, btn));
+    }
+
+    let spacer = GtkBox::new(Orientation::Horizontal, 0);
+    spacer.set_hexpand(true);
+    pills_row.append(&spacer);
+
+    let add_btn = Button::from_icon_name("list-add-symbolic");
+    add_btn.add_css_class("icon-btn");
+    add_btn.set_tooltip_text(Some("Thêm mục ghim nhanh"));
+    pills_row.append(&add_btn);
+    root.append(&pills_row);
+
+    // Collapsible quick-add pinned snippet box
+    let add_box = GtkBox::new(Orientation::Vertical, 6);
+    add_box.add_css_class("add-box");
+    add_box.set_margin_start(14);
+    add_box.set_margin_end(14);
+    add_box.set_margin_bottom(8);
+    add_box.set_visible(false);
+
+    let add_hint = Label::new(Some("Thêm mục ghim nhanh (lệnh SSH, email, mẫu câu...)"));
+    add_hint.add_css_class("card-meta");
+    add_hint.set_halign(Align::Start);
+    add_box.append(&add_hint);
+
+    let add_text = TextView::new();
+    add_text.set_height_request(56);
+    add_text.set_wrap_mode(gtk4::WrapMode::WordChar);
+    add_box.append(&add_text);
+
+    let add_actions = GtkBox::new(Orientation::Horizontal, 8);
+    let save_pin_btn = Button::with_label("Lưu & Ghim");
+    save_pin_btn.add_css_class("primary-btn");
+    let cancel_pin_btn = Button::with_label("Hủy");
+    cancel_pin_btn.add_css_class("secondary-btn");
+    add_actions.append(&save_pin_btn);
+    add_actions.append(&cancel_pin_btn);
+    add_box.append(&add_actions);
+    root.append(&add_box);
+
+    // Scrollable cards list
+    let cards_box = GtkBox::new(Orientation::Vertical, 8);
+    cards_box.set_margin_start(14);
+    cards_box.set_margin_end(14);
+    cards_box.set_margin_bottom(10);
+
+    let scroller = ScrolledWindow::new();
+    scroller.set_vexpand(true);
+    scroller.set_hscrollbar_policy(PolicyType::Never);
+    scroller.set_child(Some(&cards_box));
+    root.append(&scroller);
+
+    // Footer bar
+    let footer = Label::new(Some(
+        "Enter Copy  •  Shift+Enter Plain  •  Alt+1–9  •  Ctrl+P Ghim  •  Esc",
+    ));
+    footer.add_css_class("footer-bar");
+    root.append(&footer);
+
+    stack.add_named(&root, Some("list"));
+
+    // ===== PAGE 2: SIMPLE IMAGE PREVIEW =====
+    let preview_root = GtkBox::new(Orientation::Vertical, 10);
+    preview_root.set_margin_top(12);
+    preview_root.set_margin_bottom(12);
+    preview_root.set_margin_start(14);
+    preview_root.set_margin_end(14);
+
+    let preview_header_handle = WindowHandle::new();
+    let preview_header = GtkBox::new(Orientation::Horizontal, 8);
+    let preview_title = Label::new(Some("Xem ảnh"));
+    preview_title.add_css_class("card-title");
+    preview_title.set_hexpand(true);
+    preview_title.set_halign(Align::Start);
+
+    let copy_img_btn = Button::with_label("Copy ảnh");
+    copy_img_btn.add_css_class("primary-btn");
+    let copy_file_btn = Button::with_label("Copy File");
+    copy_file_btn.add_css_class("secondary-btn");
+    let back_btn = Button::with_label("Đóng");
+    back_btn.add_css_class("secondary-btn");
+
+    preview_header.append(&preview_title);
+    preview_header.append(&copy_img_btn);
+    preview_header.append(&copy_file_btn);
+    preview_header.append(&back_btn);
+    preview_header_handle.set_child(Some(&preview_header));
+    preview_root.append(&preview_header_handle);
+
+    let preview_picture = Picture::new();
+    preview_picture.set_vexpand(true);
+    preview_picture.set_hexpand(true);
+    preview_picture.set_content_fit(ContentFit::Contain);
+    preview_root.append(&preview_picture);
+
+    stack.add_named(&preview_root, Some("preview"));
+    window.set_child(Some(&stack));
+
+    let ui = Rc::new(UiRefs {
+        window: window.clone(),
+        css_provider,
+        stack: stack.clone(),
+        cards_box,
+        tab_buttons,
+        pause_btn: pause_btn.clone(),
+        theme_btn: theme_btn.clone(),
+        add_box: add_box.clone(),
+        add_text: add_text.clone(),
+        preview_title,
+        preview_picture,
+    });
+
+    // Wire search
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        search_entry.connect_changed(move |entry| {
+            {
+                let mut st = st_c.borrow_mut();
+                st.search_query = entry.text().to_string();
+                st.selected_idx = 0;
+            }
+            rebuild_list(&st_c, &ui_c);
+        });
+    }
+
+    // Wire tab pills
+    for (tab, btn) in &ui.tab_buttons {
+        let tab = *tab;
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        btn.connect_clicked(move |_| {
+            {
+                let mut st = st_c.borrow_mut();
+                st.active_tab = tab;
+                st.selected_idx = 0;
+            }
+            rebuild_list(&st_c, &ui_c);
+        });
+    }
+
+    // Wire top buttons
+    {
+        let win_c = window.clone();
+        close_btn.connect_clicked(move |_| win_c.close());
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        clear_btn.connect_clicked(move |_| {
+            {
+                let mut st = st_c.borrow_mut();
+                st.store.clear_unpinned();
+                let _ = st.store.save();
+            }
+            rebuild_list(&st_c, &ui_c);
+        });
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        pause_btn.connect_clicked(move |_| {
+            {
+                let mut st = st_c.borrow_mut();
+                st.store.paused = !st.store.paused;
+                let _ = st.store.save();
+            }
+            rebuild_list(&st_c, &ui_c);
+        });
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        theme_btn.connect_clicked(move |_| {
+            let dark = {
+                let mut st = st_c.borrow_mut();
+                st.dark_mode = !st.dark_mode;
+                st.dark_mode
+            };
+            ui_c.css_provider
+                .load_from_data(if dark { DARK_CSS } else { LIGHT_CSS });
+            ui_c.theme_btn.set_icon_name(if dark {
+                "weather-clear-symbolic"
+            } else {
+                "weather-clear-night-symbolic"
+            });
+        });
+    }
+
+    // Wire quick-add snippet box
+    {
+        let ui_c = Rc::clone(&ui);
+        add_btn.connect_clicked(move |_| {
+            let next = !ui_c.add_box.is_visible();
+            ui_c.add_box.set_visible(next);
+            if next {
+                ui_c.add_text.grab_focus();
+            }
+        });
+    }
+    {
+        let ui_c = Rc::clone(&ui);
+        cancel_pin_btn.connect_clicked(move |_| ui_c.add_box.set_visible(false));
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        save_pin_btn.connect_clicked(move |_| {
+            let buf = ui_c.add_text.buffer();
+            let txt = buf
+                .text(&buf.start_iter(), &buf.end_iter(), false)
+                .trim()
+                .to_string();
+            if !txt.is_empty() {
+                let item = ClipItem {
+                    id: format!("manual-{}", hash_bytes(txt.as_bytes())),
+                    kind: classify_text(&txt),
+                    byte_size: txt.len() as u64,
+                    text: txt,
+                    image_path: None,
+                    image_width: None,
+                    image_height: None,
+                    source_label: "Đã ghim".to_string(),
+                    pinned: true,
+                    created_at: now_unix(),
+                };
+                {
+                    let mut st = st_c.borrow_mut();
+                    st.store.upsert(item);
+                    let _ = st.store.save();
+                }
+                buf.set_text("");
+                ui_c.add_box.set_visible(false);
+                rebuild_list(&st_c, &ui_c);
+            }
+        });
+    }
+
+    // Wire image preview buttons
+    {
+        let ui_c = Rc::clone(&ui);
+        back_btn.connect_clicked(move |_| ui_c.stack.set_visible_child_name("list"));
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let win_c = window.clone();
+        copy_img_btn.connect_clicked(move |_| {
+            if let Some(item) = st_c.borrow().preview_item.clone() {
+                if copy_item(&item, false).is_ok() {
+                    win_c.close();
+                }
+            }
+        });
+    }
+    {
+        let st_c = Rc::clone(&state);
+        let win_c = window.clone();
+        copy_file_btn.connect_clicked(move |_| {
+            if let Some(path) = st_c
+                .borrow()
+                .preview_item
+                .as_ref()
+                .and_then(|i| i.image_path.clone())
+            {
+                if copy_image_as_file(&path).is_ok() {
+                    win_c.close();
+                }
+            }
+        });
+    }
+
+    // Global keyboard shortcuts (Capture phase so they work while SearchEntry is focused)
+    let key_ctrl = EventControllerKey::new();
+    key_ctrl.set_propagation_phase(PropagationPhase::Capture);
+    {
+        let st_c = Rc::clone(&state);
+        let ui_c = Rc::clone(&ui);
+        key_ctrl.connect_key_pressed(move |_, key, _, mods| {
+            if key == gdk::Key::Escape {
+                if ui_c.stack.visible_child_name().as_deref() == Some("preview") {
+                    ui_c.stack.set_visible_child_name("list");
+                    return glib::Propagation::Stop;
+                }
+                if ui_c.add_box.is_visible() {
+                    ui_c.add_box.set_visible(false);
+                    return glib::Propagation::Stop;
+                }
+                ui_c.window.close();
+                return glib::Propagation::Stop;
+            }
+
+            if ui_c.add_box.is_visible()
+                || ui_c.stack.visible_child_name().as_deref() == Some("preview")
+            {
+                return glib::Propagation::Proceed;
+            }
+
+            if key == gdk::Key::Down {
+                {
+                    let mut st = st_c.borrow_mut();
+                    if !st.filtered_ids.is_empty() {
+                        st.selected_idx = (st.selected_idx + 1).min(st.filtered_ids.len() - 1);
+                    }
+                }
+                rebuild_list(&st_c, &ui_c);
+                return glib::Propagation::Stop;
+            }
+
+            if key == gdk::Key::Up {
+                {
+                    let mut st = st_c.borrow_mut();
+                    st.selected_idx = st.selected_idx.saturating_sub(1);
+                }
+                rebuild_list(&st_c, &ui_c);
+                return glib::Propagation::Stop;
+            }
+
+            if mods.contains(gdk::ModifierType::CONTROL_MASK)
+                && matches!(key, gdk::Key::p | gdk::Key::P)
+            {
+                let id_opt = {
+                    let st = st_c.borrow();
+                    st.filtered_ids.get(st.selected_idx).cloned()
+                };
+                if let Some(id) = id_opt {
+                    {
+                        let mut st = st_c.borrow_mut();
+                        st.store.toggle_pin(&id);
+                        let _ = st.store.save();
+                    }
+                    rebuild_list(&st_c, &ui_c);
+                }
+                return glib::Propagation::Stop;
+            }
+
+            if mods.contains(gdk::ModifierType::ALT_MASK) {
+                let slot = match key {
+                    gdk::Key::_1 => Some(0),
+                    gdk::Key::_2 => Some(1),
+                    gdk::Key::_3 => Some(2),
+                    gdk::Key::_4 => Some(3),
+                    gdk::Key::_5 => Some(4),
+                    gdk::Key::_6 => Some(5),
+                    gdk::Key::_7 => Some(6),
+                    gdk::Key::_8 => Some(7),
+                    gdk::Key::_9 => Some(8),
+                    _ => None,
+                };
+                if let Some(idx) = slot {
+                    let item_opt = {
+                        let st = st_c.borrow();
+                        st.filtered_ids.get(idx).and_then(|id| {
+                            st.store.items.iter().find(|i| &i.id == id).cloned()
+                        })
+                    };
+                    if let Some(item) = item_opt {
+                        if copy_item(&item, false).is_ok() {
+                            ui_c.window.close();
+                        }
+                    }
+                    return glib::Propagation::Stop;
+                }
+            }
+
+            if matches!(key, gdk::Key::Return | gdk::Key::KP_Enter) {
+                let plain = mods.contains(gdk::ModifierType::SHIFT_MASK);
+                let item_opt = {
+                    let st = st_c.borrow();
+                    st.filtered_ids.get(st.selected_idx).and_then(|id| {
+                        st.store.items.iter().find(|i| &i.id == id).cloned()
+                    })
+                };
+                if let Some(item) = item_opt {
+                    if copy_item(&item, plain).is_ok() {
+                        ui_c.window.close();
+                    }
+                }
+                return glib::Propagation::Stop;
+            }
+
+            glib::Propagation::Proceed
+        });
+    }
+    window.add_controller(key_ctrl);
+
+    rebuild_list(&state, &ui);
+    window.present();
+    search_entry.grab_focus();
 }
