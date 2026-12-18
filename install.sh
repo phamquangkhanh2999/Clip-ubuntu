@@ -29,12 +29,14 @@ mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications" "$HOME/.local/shar
 install -m 755 target/release/clip-rs "$HOME/.local/bin/clip-rs"
 install -m 644 assets/clip-rs.svg "$HOME/.local/share/icons/hicolor/scalable/apps/clip-rs.svg"
 
-cat > "$HOME/.local/share/applications/clip-rs.desktop" <<EOF
+rm -f "$HOME/.local/share/applications/clip-rs.desktop"
+cat > "$HOME/.local/share/applications/dev.cliprs.app.desktop" <<EOF
 [Desktop Entry]
 Name=Clip-RS
 Comment=Trình quản lý Clipboard native GTK4 bằng Rust (Super+V)
 Exec=$HOME/.local/bin/clip-rs
 Icon=$HOME/.local/share/icons/hicolor/scalable/apps/clip-rs.svg
+StartupWMClass=dev.cliprs.app
 Terminal=false
 Type=Application
 Categories=Utility;
