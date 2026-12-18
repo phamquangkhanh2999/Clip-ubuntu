@@ -310,6 +310,7 @@ struct UiRefs {
     window: ApplicationWindow,
     css_provider: CssProvider,
     stack: Stack,
+    search_entry: Entry,
     cards_box: GtkBox,
     tab_buttons: Vec<(FilterTab, Button)>,
     pause_btn: Button,
@@ -559,18 +560,60 @@ fn rebuild_list(state: &Rc<RefCell<AppState>>, ui: &Rc<UiRefs>) {
     }
 }
 
-pub fn run_gui() -> Result<(), String> {
+pub fn run_gui(start_hidden: bool) -> Result<(), String> {
     let app = Application::builder()
         .application_id("dev.cliprs.app")
-        .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
 
-    app.connect_activate(build_window);
+    let instance_slot: Rc<RefCell<Option<(Rc<RefCell<AppState>>, Rc<UiRefs>, gio::ApplicationHoldGuard)>>> =
+        Rc::new(RefCell::new(None));
+    let first_hidden = Rc::new(RefCell::new(start_hidden));
+
+    app.connect_activate(move |app| {
+        let mut slot = instance_slot.borrow_mut();
+        if let Some((state, ui, _hold)) = slot.as_ref() {
+            if ui.window.is_visible() {
+                ui.window.set_visible(false);
+            } else {
+                {
+                    let mut st = state.borrow_mut();
+                    st.store = HistoryStore::load();
+                    st.search_query.clear();
+                    st.selected_idx = 0;
+                    st.preview_item = None;
+                }
+                ui.search_entry.set_text("");
+                ui.add_box.set_visible(false);
+                ui.stack.set_visible_child_name("list");
+                rebuild_list(state, ui);
+                ui.window.set_visible(true);
+                ui.window.present();
+                ui.search_entry.grab_focus();
+            }
+            return;
+        }
+
+        let hold = app.hold();
+        let (state, ui) = build_window(app);
+        let hide_initially = {
+            let mut flag = first_hidden.borrow_mut();
+            let v = *flag;
+            *flag = false;
+            v
+        };
+        if !hide_initially {
+            ui.window.set_visible(true);
+            ui.window.present();
+            ui.search_entry.grab_focus();
+        }
+        *slot = Some((state, ui, hold));
+    });
+
     app.run_with_args::<&str>(&[]);
     Ok(())
 }
 
-fn build_window(app: &Application) {
+fn build_window(app: &Application) -> (Rc<RefCell<AppState>>, Rc<UiRefs>) {
     let css_provider = CssProvider::new();
     css_provider.load_from_string(DARK_CSS);
     if let Some(display) = gdk::Display::default() {
@@ -589,6 +632,11 @@ fn build_window(app: &Application) {
         .decorated(false)
         .resizable(true)
         .build();
+
+    window.connect_close_request(|w| {
+        w.set_visible(false);
+        glib::Propagation::Stop
+    });
 
     let state = Rc::new(RefCell::new(AppState {
         store: HistoryStore::load(),
@@ -755,6 +803,7 @@ fn build_window(app: &Application) {
         window: window.clone(),
         css_provider,
         stack: stack.clone(),
+        search_entry: search_entry.clone(),
         cards_box,
         tab_buttons,
         pause_btn: pause_btn.clone(),
@@ -1039,6 +1088,5 @@ fn build_window(app: &Application) {
     window.add_controller(key_ctrl);
 
     rebuild_list(&state, &ui);
-    window.present();
-    search_entry.grab_focus();
+    (state, ui)
 }
