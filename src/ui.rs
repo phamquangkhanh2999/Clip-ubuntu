@@ -975,26 +975,37 @@ impl ClipRsApp {
                     })
                     .response;
 
-                if frame_resp.interact(Sense::click()).clicked() {
+                if action_pin.is_none()
+                    && action_delete.is_none()
+                    && action_preview.is_none()
+                    && frame_resp.interact(Sense::click()).clicked()
+                {
                     self.selected_idx = vis_idx;
                     action_copy = Some(item);
                 }
             }
         });
 
+        let mut did_button_action = false;
         if let Some(id) = action_pin {
             self.store.toggle_pin(&id);
             let _ = self.store.save();
+            did_button_action = true;
         }
         if let Some(id) = action_delete {
             self.store.delete(&id);
             let _ = self.store.save();
+            did_button_action = true;
         }
         if let Some(item) = action_preview {
             self.preview_modal = Some(ImagePreviewModal::open(item, ctx.clone()));
-        } else if let Some(item) = action_copy {
-            if copy_item(&item, false).is_ok() {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            did_button_action = true;
+        }
+        if !did_button_action {
+            if let Some(item) = action_copy {
+                if copy_item(&item, false).is_ok() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
             }
         }
     }
