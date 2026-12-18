@@ -248,10 +248,7 @@ pub fn ingest_from_stdin(mime: &str) -> Result<(), String> {
         let ext = if mime == "image/jpeg" { "jpg" } else { "png" };
         let img_path = dir.join(format!("{id}.{ext}"));
 
-        let (width, height) = match image::load_from_memory(&bytes) {
-            Ok(img) => (Some(img.width()), Some(img.height())),
-            Err(_) => (None, None),
-        };
+        let (width, height) = read_png_dimensions(&bytes);
         if !img_path.exists() {
             fs::write(&img_path, &bytes).map_err(|e| format!("Không lưu được ảnh: {e}"))?;
         }

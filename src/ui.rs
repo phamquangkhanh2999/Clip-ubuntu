@@ -572,7 +572,7 @@ pub fn run_gui() -> Result<(), String> {
 
 fn build_window(app: &Application) {
     let css_provider = CssProvider::new();
-    css_provider.load_from_data(DARK_CSS);
+    css_provider.load_from_string(DARK_CSS);
     if let Some(display) = gdk::Display::default() {
         gtk4::style_context_add_provider_for_display(
             &display,
@@ -833,7 +833,7 @@ fn build_window(app: &Application) {
                 st.dark_mode
             };
             ui_c.css_provider
-                .load_from_data(if dark { DARK_CSS } else { LIGHT_CSS });
+                .load_from_string(if dark { DARK_CSS } else { LIGHT_CSS });
             ui_c.theme_btn.set_icon_name(if dark {
                 "weather-clear-symbolic"
             } else {
