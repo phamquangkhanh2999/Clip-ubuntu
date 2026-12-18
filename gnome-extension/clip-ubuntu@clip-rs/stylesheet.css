@@ -1,0 +1,160 @@
+.clip-ubuntu-popup {
+    background-color: rgba(27, 26, 40, 0.96);
+    border: 1px solid #4d4970;
+    border-radius: 16px;
+    padding: 12px 14px;
+    width: 430px;
+}
+
+.clip-ubuntu-topbar {
+    spacing: 6px;
+    margin-bottom: 10px;
+}
+
+.clip-ubuntu-search {
+    background-color: #13121e;
+    color: #f1f3fa;
+    border: 1px solid #3f3c5e;
+    border-radius: 18px;
+    padding: 6px 12px;
+    font-size: 13px;
+}
+
+.clip-ubuntu-search:focus {
+    border-color: #8a82f8;
+}
+
+.clip-ubuntu-icon-btn {
+    background-color: transparent;
+    color: #c2c5e0;
+    border-radius: 8px;
+    padding: 6px;
+}
+
+.clip-ubuntu-icon-btn:hover {
+    background-color: #32304c;
+    color: #ffffff;
+}
+
+.clip-ubuntu-icon-btn.paused {
+    color: #fbbf24;
+}
+
+.clip-ubuntu-icon-btn.pinned {
+    color: #9b94ff;
+}
+
+.clip-ubuntu-pills {
+    spacing: 4px;
+    margin-bottom: 10px;
+}
+
+.clip-ubuntu-pill {
+    background-color: transparent;
+    color: #a4a8c7;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    padding: 4px 11px;
+    font-size: 12px;
+}
+
+.clip-ubuntu-pill:hover {
+    background-color: #2b2942;
+    color: #f1f3fa;
+}
+
+.clip-ubuntu-pill.active {
+    background-color: #47436b;
+    color: #ffffff;
+    border-color: #a6a0e6;
+}
+
+.clip-ubuntu-scroll {
+    max-height: 430px;
+}
+
+.clip-ubuntu-list {
+    spacing: 8px;
+}
+
+.clip-ubuntu-card {
+    background-color: #262438;
+    border: 1px solid #3d3a59;
+    border-radius: 12px;
+    padding: 9px 11px;
+    spacing: 10px;
+}
+
+.clip-ubuntu-card:hover {
+    background-color: #322f4b;
+    border-color: #8a82f8;
+}
+
+.clip-ubuntu-card-body {
+    spacing: 8px;
+}
+
+.clip-ubuntu-title {
+    color: #f2f4fb;
+    font-size: 13px;
+}
+
+.clip-ubuntu-meta {
+    color: #969bbe;
+    font-size: 11px;
+}
+
+.clip-ubuntu-thumb {
+    width: 78px;
+    height: 46px;
+    border-radius: 6px;
+    background-size: cover;
+    background-position: center;
+    background-color: #161524;
+}
+
+.clip-ubuntu-addbox {
+    background-color: #222034;
+    border: 1px solid #595485;
+    border-radius: 12px;
+    padding: 10px;
+    spacing: 8px;
+    margin-bottom: 10px;
+}
+
+.clip-ubuntu-primary-btn {
+    background-color: #7c73f0;
+    color: #ffffff;
+    border-radius: 14px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: bold;
+}
+
+.clip-ubuntu-primary-btn:hover {
+    background-color: #9088fa;
+}
+
+.clip-ubuntu-secondary-btn {
+    background-color: #302e48;
+    color: #e2e4f4;
+    border-radius: 14px;
+    padding: 5px 12px;
+    font-size: 12px;
+}
+
+.clip-ubuntu-footer {
+    color: #8d92b4;
+    font-size: 11px;
+    padding-top: 8px;
+    margin-top: 6px;
+    border-top: 1px solid #2f2d47;
+    text-align: center;
+}
+
+.clip-ubuntu-empty {
+    color: #8d92b4;
+    font-size: 12.5px;
+    padding: 36px 12px;
+    text-align: center;
+}

@@ -1,0 +1,8 @@
+{
+  "uuid": "clip-ubuntu@clip-rs",
+  "name": "Clip-Ubuntu",
+  "description": "Modern Windows-style Clipboard Manager for GNOME Shell (tabs, pins, images, Super+V, zero dock icon)",
+  "shell-version": ["46", "47", "48", "49", "50", "51"],
+  "settings-schema": "org.gnome.shell.extensions.clip-ubuntu",
+  "version": 1
+}
