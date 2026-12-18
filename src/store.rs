@@ -11,11 +11,11 @@ const MAX_UNPINNED_ITEMS: usize = 200;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ClipKind {
+    #[serde(alias = "Ocr")]
     Text,
     Link,
     Image,
     File,
-    Ocr,
 }
 
 impl ClipKind {
@@ -25,7 +25,6 @@ impl ClipKind {
             Self::Link => "Link",
             Self::Image => "Ảnh",
             Self::File => "File",
-            Self::Ocr => "OCR từ ảnh",
         }
     }
 }

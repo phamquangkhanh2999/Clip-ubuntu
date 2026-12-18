@@ -1,37 +1,26 @@
 # Clip-ubuntu (Clip-RS)
 
-Trình quản lý Clipboard siêu nhẹ, mượt, viết bằng **Rust** (`eframe/egui`) dành cho **Ubuntu Wayland** — trải nghiệm gọn đẹp như `Win+V` hiện đại trên Windows.
+Trình quản lý Clipboard siêu nhẹ, ổn định, viết bằng **Rust** (`eframe/egui`) dành cho **Ubuntu Wayland**.
 
-## Tính năng nổi bật
+## Tính năng
 
-- **Mở/đóng 1 cửa sổ duy nhất bằng `Super+V`:** Bấm lần 1 mở, bấm lần 2 đóng; tự đóng ngay khi bấm ra ngoài hoặc chọn mục copy; ẩn khỏi taskbar & `Alt+Tab`.
-- **Giao diện nổi bo tròn không viền:** Kéo di chuyển tự do bằng thanh nắm phía trên, hỗ trợ chuyển nhanh Sáng/Tối (`☀/☾`), toàn bộ icon vẽ bằng vector sắc nét.
+- **Mở/đóng 1 cửa sổ duy nhất bằng `Super+V`:** Bấm lần 1 mở, bấm lần 2 đóng; ẩn khỏi taskbar.
+- **Giao diện gọn đẹp, không nháy màn hình:** Nền đặc ổn định trên Wayland, kéo di chuyển tự do bằng thanh nắm phía trên, đổi Sáng/Tối (`☀/☾`), toàn bộ icon vẽ vector sắc nét.
 - **Tách riêng Ghim & Lịch sử:**
-  - Tab **Tất cả**, **Text**, **Link**, **Ảnh**, **File**: chỉ hiển thị lịch sử vừa copy mới nhất trên cùng.
-  - Tab **Ghim (N)**: chứa riêng toàn bộ mục ghim cố định + nút **`+`** để thêm nhanh snippet/lệnh SSH/mẫu câu.
-- **Xem ảnh phóng to & Quét chữ OCR tiếng Việt (`vi-VN`):**
-  - Thumbnail ảnh kèm kích thước (`1651×740 • 1.16 MB`) và thời gian tương đối (`1p`, `20p`).
-  - Modal xem ảnh có zoom `− 100% +`, **Quét lại OCR**, **Copy File** (dán dạng file đính kèm), phủ khung trực tiếp lên từng dòng chữ OCR để **bấm từng dòng copy** hoặc **Copy tất cả** (tự lưu thành mục `OCR từ ảnh`).
-- **Siêu nhẹ — `0.0% CPU` lúc nhàn rỗi:** Dịch vụ nền `systemd --user` chạy theo sự kiện `wl-paste --watch`.
-- **Phím tắt đầy đủ:** `Super+V` mở/đóng, `↑/↓` chọn, `Enter` Copy, `Shift+Enter` Copy Plain text, `Alt+1–9` chọn nhanh, `Ctrl+P` Ghim/Bỏ ghim, `Esc` Đóng.
+  - Tab **Tất cả**, **Text**, **Link**, **Ảnh**, **File**: hiển thị lịch sử mới copy theo thứ tự mới nhất trên cùng.
+  - Tab **Ghim (N)**: chứa riêng toàn bộ mục ghim cố định + nút **`+`** thêm nhanh snippet/lệnh/mẫu câu.
+- **Xem trước ảnh nhẹ nhàng:** Thumbnail rõ nét kèm kích thước (`WxH • MB`), phóng to nhanh với nút **Copy ảnh** / **Copy File**.
+- **Theo dõi nền không mất focus:** Cầu nối gốc GNOME Mutter (`clip-rs-bridge@clip-rs`) — `0.0% CPU` lúc nhàn rỗi, không tạo cửa sổ ẩn, không làm đóng menu/dropdown.
+- **Phím tắt:** `Super+V` mở/đóng, `↑/↓` chọn, `Enter` Copy, `Shift+Enter` Copy Plain text, `Alt+1–9` chọn nhanh, `Ctrl+P` Ghim/Bỏ ghim, `Esc` Đóng.
 
 ## Cài đặt nhanh trên Ubuntu (Wayland)
 
 ```bash
-# 1. Cài gói nền (Wayland clipboard + OCR tiếng Việt)
-sudo apt install -y wl-clipboard tesseract-ocr tesseract-ocr-vie
-
-# 2. Clone và cài Clip-RS (tự build, bật dịch vụ nền & gán phím tắt Super+V)
+sudo apt install -y wl-clipboard
 git clone https://github.com/phamquangkhanh2999/Clip-ubuntu.git
 cd Clip-ubuntu
 chmod +x install.sh
 ./install.sh
 ```
 
-> Nếu trước đó bạn có bật extension GNOME `Clipboard Indicator`, hãy tắt nó (`gnome-extensions disable clipboard-indicator@tudmotu.com`) để không tranh phím `Super+V`.
-
-## Kiểm thử
-
-```bash
-cargo test
-```
+> Sau khi cài lần đầu trên GNOME Wayland, **Đăng xuất → Đăng nhập lại 1 lần** để GNOME nạp extension nền `clip-rs-bridge@clip-rs`.

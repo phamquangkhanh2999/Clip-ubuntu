@@ -1,5 +1,4 @@
 mod clipboard;
-mod ocr;
 mod store;
 mod ui;
 
