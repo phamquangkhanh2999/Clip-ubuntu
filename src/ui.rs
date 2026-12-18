@@ -351,6 +351,7 @@ pub struct ClipRsApp {
 impl ClipRsApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         configure_vietnamese_fonts(&cc.egui_ctx);
+        let _ = crate::clipboard::capture_once();
         let store = HistoryStore::load();
         let last_mtime = history_mtime();
         Self {

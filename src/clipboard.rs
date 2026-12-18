@@ -32,8 +32,9 @@ fn paste_bytes(mime: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// Captures the current Wayland clipboard content into HistoryStore (called by `wl-paste --watch`).
-pub fn capture_once() -> Result<(), String> {
+/// Captures the current Wayland clipboard content into HistoryStore.
+/// Returns `Ok(Some(id))` if an item was seen (even if unchanged).
+pub fn capture_if_changed(last_seen_id: &mut Option<String>) -> Result<(), String> {
     let mut store = HistoryStore::load();
     if store.paused {
         return Ok(());
@@ -53,9 +54,14 @@ pub fn capture_once() -> Result<(), String> {
     if let Some(mime) = image_mime {
         if let Some(bytes) = paste_bytes(mime) {
             if bytes.len() > 25 * 1024 * 1024 {
-                return Ok(()); // Skip huge >25MB raw captures
+                return Ok(());
             }
             let id = format!("img-{}", hash_bytes(&bytes));
+            if last_seen_id.as_deref() == Some(id.as_str()) {
+                return Ok(());
+            }
+            *last_seen_id = Some(id.clone());
+
             let dir = images_dir();
             fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục ảnh: {e}"))?;
             let ext = if mime == "image/jpeg" { "jpg" } else { "png" };
@@ -96,6 +102,11 @@ pub fn capture_once() -> Result<(), String> {
             let text = String::from_utf8_lossy(&bytes).trim().to_string();
             if !text.is_empty() {
                 let id = format!("file-{}", hash_bytes(text.as_bytes()));
+                if last_seen_id.as_deref() == Some(id.as_str()) {
+                    return Ok(());
+                }
+                *last_seen_id = Some(id.clone());
+
                 let item = ClipItem {
                     id,
                     kind: ClipKind::File,
@@ -126,8 +137,13 @@ pub fn capture_once() -> Result<(), String> {
             if text.trim().is_empty() {
                 return Ok(());
             }
-            let kind = classify_text(&text);
             let id = format!("txt-{}", hash_bytes(text.as_bytes()));
+            if last_seen_id.as_deref() == Some(id.as_str()) {
+                return Ok(());
+            }
+            *last_seen_id = Some(id.clone());
+
+            let kind = classify_text(&text);
             let item = ClipItem {
                 id,
                 kind,
@@ -146,6 +162,12 @@ pub fn capture_once() -> Result<(), String> {
     }
 
     Ok(())
+}
+
+/// Captures the current Wayland clipboard content once into HistoryStore.
+pub fn capture_once() -> Result<(), String> {
+    let mut none = None;
+    capture_if_changed(&mut none)
 }
 
 /// Copies raw bytes to the Wayland clipboard using `wl-copy` (which forks to keep ownership).
@@ -197,25 +219,33 @@ pub fn copy_image_as_file(image_path: &str) -> Result<(), String> {
     wl_copy_bytes("text/uri-list", uri.as_bytes())
 }
 
-/// Runs the event-driven Wayland clipboard watcher (`wl-paste --watch <exe> capture`).
+/// Runs the Wayland clipboard watcher daemon.
+/// Uses `wl-paste --watch` on wlroots compositors, and automatically falls back
+/// to low-overhead hash-based polling on GNOME Mutter (which lacks wlr-data-control).
 pub fn run_daemon() -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("Không xác định được đường dẫn clip-rs: {e}"))?;
     let exe_str = exe.to_string_lossy().into_owned();
 
-    // Capture current clipboard immediately on startup
-    let _ = capture_once();
+    let mut last_seen_id: Option<String> = None;
+    let _ = capture_if_changed(&mut last_seen_id);
 
-    loop {
-        let status = Command::new("wl-paste")
-            .args(["--watch", &exe_str, "capture"])
-            .status()
-            .map_err(|e| format!("Không chạy được wl-paste --watch: {e}"))?;
+    // Probe wl-paste --watch once; on GNOME Mutter it exits immediately with data-control error
+    let probe = Command::new("wl-paste")
+        .args(["--watch", &exe_str, "capture"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .output();
 
-        if status.success() {
-            break;
+    if let Ok(out) = probe {
+        if out.status.success() {
+            return Ok(());
         }
-        std::thread::sleep(std::time::Duration::from_secs(1));
     }
-    Ok(())
+
+    // GNOME Wayland fallback: smart polling (zero disk writes when clipboard is unchanged)
+    loop {
+        let _ = capture_if_changed(&mut last_seen_id);
+        std::thread::sleep(std::time::Duration::from_millis(900));
+    }
 }
