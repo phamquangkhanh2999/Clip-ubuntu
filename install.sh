@@ -27,22 +27,15 @@ Keywords=clipboard;history;ocr;paste;rust;
 EOF
 update-desktop-database "$HOME/.local/share/applications" 2>/dev/null || true
 
-echo "=== [3/4] Kích hoạt dịch vụ nền systemd --user (wl-paste --watch) ==="
-cat > "$HOME/.config/systemd/user/clip-rs.service" <<EOF
-[Unit]
-Description=Clip-RS Wayland Clipboard Watcher Daemon
-After=graphical-session.target
-
-[Service]
-ExecStart=$HOME/.local/bin/clip-rs daemon
-Restart=on-failure
-RestartSec=2
-
-[Install]
-WantedBy=default.target
-EOF
-systemctl --user daemon-reload
-systemctl --user enable --now clip-rs.service
+echo "=== [3/4] Cài đặt cầu nối theo dõi Clipboard không mất focus cho GNOME ==="
+EXT_DIR="$HOME/.local/share/gnome-shell/extensions/clip-rs-bridge@clip-rs"
+mkdir -p "$EXT_DIR"
+install -m 644 "$ROOT_DIR/gnome-extension/clip-rs-bridge@clip-rs/metadata.json" "$EXT_DIR/metadata.json"
+install -m 644 "$ROOT_DIR/gnome-extension/clip-rs-bridge@clip-rs/extension.js" "$EXT_DIR/extension.js"
+if command -v gnome-extensions >/dev/null 2>&1; then
+    gnome-extensions enable clip-rs-bridge@clip-rs 2>/dev/null || \
+        echo "Lưu ý: Đăng xuất & đăng nhập lại 1 lần để GNOME nạp extension 'clip-rs-bridge@clip-rs', rồi chạy: gnome-extensions enable clip-rs-bridge@clip-rs"
+fi
 
 echo "=== [4/4] Gán phím tắt Super+V trong GNOME ==="
 if command -v gsettings >/dev/null 2>&1; then

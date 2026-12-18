@@ -1,0 +1,7 @@
+{
+  "uuid": "clip-rs-bridge@clip-rs",
+  "name": "Clip-RS Wayland Bridge",
+  "description": "Zero-focus-steal Mutter clipboard event bridge for Clip-RS (no UI, 0% CPU idle)",
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
+  "version": 1
+}

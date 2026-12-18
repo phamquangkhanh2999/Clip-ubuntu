@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Write;
+use std::io::{self, Read, Write};
 use std::process::{Command, Stdio};
 
 use crate::store::{
@@ -219,33 +219,108 @@ pub fn copy_image_as_file(image_path: &str) -> Result<(), String> {
     wl_copy_bytes("text/uri-list", uri.as_bytes())
 }
 
-/// Runs the Wayland clipboard watcher daemon.
-/// Uses `wl-paste --watch` on wlroots compositors, and automatically falls back
-/// to low-overhead hash-based polling on GNOME Mutter (which lacks wlr-data-control).
+/// Saves raw clipboard bytes (piped from GNOME Shell bridge or another watcher) without invoking wl-paste.
+pub fn ingest_from_stdin(mime: &str) -> Result<(), String> {
+    let mut store = HistoryStore::load();
+    if store.paused {
+        return Ok(());
+    }
+
+    let mut bytes = Vec::new();
+    io::stdin()
+        .read_to_end(&mut bytes)
+        .map_err(|e| format!("Lỗi đọc stdin: {e}"))?;
+    if bytes.is_empty() || bytes.len() > 25 * 1024 * 1024 {
+        return Ok(());
+    }
+
+    if mime == "image/png" || mime == "image/jpeg" {
+        let id = format!("img-{}", hash_bytes(&bytes));
+        let dir = images_dir();
+        fs::create_dir_all(&dir).map_err(|e| format!("Không tạo được thư mục ảnh: {e}"))?;
+        let ext = if mime == "image/jpeg" { "jpg" } else { "png" };
+        let img_path = dir.join(format!("{id}.{ext}"));
+
+        let (width, height) = match image::load_from_memory(&bytes) {
+            Ok(img) => (Some(img.width()), Some(img.height())),
+            Err(_) => (None, None),
+        };
+        if !img_path.exists() {
+            fs::write(&img_path, &bytes).map_err(|e| format!("Không lưu được ảnh: {e}"))?;
+        }
+        let item = ClipItem {
+            id,
+            kind: ClipKind::Image,
+            text: match (width, height) {
+                (Some(w), Some(h)) => format!("Ảnh {w}×{h}"),
+                _ => "Ảnh từ Clipboard".to_string(),
+            },
+            image_path: Some(img_path.to_string_lossy().into_owned()),
+            image_width: width,
+            image_height: height,
+            byte_size: bytes.len() as u64,
+            source_label: "Clipboard".to_string(),
+            pinned: false,
+            created_at: now_unix(),
+        };
+        store.upsert(item);
+        return store.save();
+    }
+
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+
+    if mime == "text/uri-list" {
+        let trimmed = text.trim().to_string();
+        let item = ClipItem {
+            id: format!("file-{}", hash_bytes(trimmed.as_bytes())),
+            kind: ClipKind::File,
+            byte_size: trimmed.len() as u64,
+            text: trimmed,
+            image_path: None,
+            image_width: None,
+            image_height: None,
+            source_label: "File".to_string(),
+            pinned: false,
+            created_at: now_unix(),
+        };
+        store.upsert(item);
+        return store.save();
+    }
+
+    let kind = classify_text(&text);
+    let item = ClipItem {
+        id: format!("txt-{}", hash_bytes(text.as_bytes())),
+        kind,
+        byte_size: text.len() as u64,
+        text,
+        image_path: None,
+        image_width: None,
+        image_height: None,
+        source_label: "Clipboard".to_string(),
+        pinned: false,
+        created_at: now_unix(),
+    };
+    store.upsert(item);
+    store.save()
+}
+
+/// Runs `wl-paste --watch` on wlroots compositors (never polls wl-paste on GNOME to avoid focus steal).
 pub fn run_daemon() -> Result<(), String> {
     let exe = std::env::current_exe()
         .map_err(|e| format!("Không xác định được đường dẫn clip-rs: {e}"))?;
     let exe_str = exe.to_string_lossy().into_owned();
 
-    let mut last_seen_id: Option<String> = None;
-    let _ = capture_if_changed(&mut last_seen_id);
-
-    // Probe wl-paste --watch once; on GNOME Mutter it exits immediately with data-control error
-    let probe = Command::new("wl-paste")
+    let status = Command::new("wl-paste")
         .args(["--watch", &exe_str, "capture"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .output();
+        .status()
+        .map_err(|e| format!("Không chạy được wl-paste --watch: {e}"))?;
 
-    if let Ok(out) = probe {
-        if out.status.success() {
-            return Ok(());
-        }
-    }
-
-    // GNOME Wayland fallback: smart polling (zero disk writes when clipboard is unchanged)
-    loop {
-        let _ = capture_if_changed(&mut last_seen_id);
-        std::thread::sleep(std::time::Duration::from_millis(900));
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Compositor hiện tại (GNOME Mutter) không hỗ trợ wl-paste --watch; hãy dùng extension clip-rs-bridge@clip-rs để theo dõi không mất focus.".to_string())
     }
 }

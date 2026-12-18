@@ -80,6 +80,10 @@ fn main() -> ExitCode {
         None => run_single_instance_gui(),
         Some("daemon") => clipboard::run_daemon(),
         Some("capture") => clipboard::capture_once(),
+        Some("ingest") => {
+            let mime = args.get(1).map(String::as_str).unwrap_or("text/plain;charset=utf-8");
+            clipboard::ingest_from_stdin(mime)
+        }
         Some("status") => {
             let s = store::HistoryStore::load();
             let pinned = s.items.iter().filter(|i| i.pinned).count();
